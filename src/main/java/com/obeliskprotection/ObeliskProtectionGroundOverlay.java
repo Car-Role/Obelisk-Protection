@@ -12,12 +12,11 @@ import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.Point;
 import net.runelite.api.Perspective;
 import net.runelite.api.GameState;
-import lombok.extern.slf4j.Slf4j;
 
-@Slf4j
 public class ObeliskProtectionGroundOverlay extends Overlay
 {
     private static final String TEXT = "Protection Active";
+    private static final String TEXT_PRICES_MISSING = "Protection Active (no item prices)";
 
     private final Client client;
     private final ObeliskProtectionPlugin plugin;
@@ -54,10 +53,11 @@ public class ObeliskProtectionGroundOverlay extends Overlay
             return null;
         }
 
-        Point canvasPoint = Perspective.getCanvasTextLocation(client, graphics, loc, TEXT, 0);
+        String text = plugin.isPricesMissing() ? TEXT_PRICES_MISSING : TEXT;
+        Point canvasPoint = Perspective.getCanvasTextLocation(client, graphics, loc, text, 0);
         if (canvasPoint != null)
         {
-            OverlayUtil.renderTextLocation(graphics, canvasPoint, TEXT, config.markerColor());
+            OverlayUtil.renderTextLocation(graphics, canvasPoint, text, config.markerColor());
         }
 
         return null;
