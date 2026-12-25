@@ -53,6 +53,15 @@ public class RiskCalculatorTest
     }
 
     @Test
+    public void pouchRunesAreNeverKept()
+    {
+        RiskCalculator risk = new RiskCalculator(3);
+        risk.add(10, 1);
+        risk.addAlwaysLost(400, 1000);
+        assertEquals(400_000, risk.getRisk());
+    }
+
+    @Test
     public void doesNotOverflow()
     {
         RiskCalculator risk = new RiskCalculator(3);

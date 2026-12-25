@@ -39,6 +39,14 @@ class RiskCalculator
         }
     }
 
+    /**
+     * Adds something that is always lost, such as the runes in a rune pouch
+     */
+    void addAlwaysLost(long unitPrice, int quantity)
+    {
+        total += Math.max(0, unitPrice) * Math.max(0, quantity);
+    }
+
     long getRisk()
     {
         return total - kept.stream().mapToLong(Long::longValue).sum();

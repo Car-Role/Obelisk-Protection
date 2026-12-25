@@ -13,6 +13,7 @@ https://github.com/user-attachments/assets/6f6ddc4b-8ae3-4016-946c-65bd4d1a57b9
 - **Wealth-Based Protection**: Automatically prevents teleport options when carrying items exceeding a configurable value threshold
   - Calculates risk value excluding your 3 most valuable items (similar to item protection mechanics)
   - Counts everything while you are skulled, because you keep nothing on death (can be turned off)
+  - Counts everything for Ultimate Ironmen, who keep nothing on death
   - Every item in a stack counts by itself, the same way the game decides what you keep
   - Default threshold is set to 1M GP
   - Removes teleport-related menu options when protection is active
@@ -48,8 +49,12 @@ Every teleport option on the obelisk is removed while protection is active. "Exa
 
 ## What Is Not Counted
 
-- Untradeable items, which have no Grand Exchange price
-- Items inside containers, such as a rune pouch or looting bag
+- Items without a price. An untradeable item only counts if RuneLite knows what its tradeable version or parts are worth
+- Items inside a looting bag or other container. The runes in a rune pouch do count
+
+The Protect Item prayer is ignored, so it can only make the plugin more careful than needed.
+
+If RuneLite can't load item prices, the plugin can't tell what you risk. It then blocks the obelisk when you carry more items than you would keep, and the ground text says so.
 
 ## Safety Note
 

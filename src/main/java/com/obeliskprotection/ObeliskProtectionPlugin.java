@@ -1,10 +1,15 @@
 package com.obeliskprotection;
 
+import com.google.common.collect.ImmutableSet;
 import com.google.inject.Provides;
+import java.util.Arrays;
+import java.util.Set;
 import javax.inject.Inject;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
+import net.runelite.api.EnumComposition;
+import net.runelite.api.EnumID;
 import net.runelite.api.GameObject;
 import net.runelite.api.GameState;
 import net.runelite.api.Item;
@@ -20,8 +25,11 @@ import net.runelite.api.events.GameObjectSpawned;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.MenuEntryAdded;
+import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.gameval.InventoryID;
+import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.ObjectID;
+import net.runelite.api.gameval.VarbitID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
@@ -59,6 +67,10 @@ public class ObeliskProtectionPlugin extends Plugin
     @Getter
     private boolean protectionActive = false;
 
+    // RuneLite could not load any prices, so the risk is unknown
+    @Getter
+    private boolean pricesMissing = false;
+
     @Getter
     private LocalPoint obeliskLocation = null;
 
@@ -70,6 +82,21 @@ public class ObeliskProtectionPlugin extends Plugin
 
     // Items kept on death without a skull
     private static final int ITEMS_KEPT = 3;
+
+    // The value of the account type varbit
+    private static final int ULTIMATE_IRONMAN = 2;
+
+    private static final Set<Integer> RUNE_POUCHES = ImmutableSet.of(
+        ItemID.BH_RUNE_POUCH, ItemID.BH_RUNE_POUCH_TROUVER,
+        ItemID.DIVINE_RUNE_POUCH, ItemID.DIVINE_RUNE_POUCH_TROUVER);
+    private static final int[] POUCH_TYPE_VARBITS = {
+        VarbitID.RUNE_POUCH_TYPE_1, VarbitID.RUNE_POUCH_TYPE_2, VarbitID.RUNE_POUCH_TYPE_3,
+        VarbitID.RUNE_POUCH_TYPE_4, VarbitID.RUNE_POUCH_TYPE_5, VarbitID.RUNE_POUCH_TYPE_6
+    };
+    private static final int[] POUCH_QUANTITY_VARBITS = {
+        VarbitID.RUNE_POUCH_QUANTITY_1, VarbitID.RUNE_POUCH_QUANTITY_2, VarbitID.RUNE_POUCH_QUANTITY_3,
+        VarbitID.RUNE_POUCH_QUANTITY_4, VarbitID.RUNE_POUCH_QUANTITY_5, VarbitID.RUNE_POUCH_QUANTITY_6
+    };
 
     // The teleport options live on object ops 1-4. Matching the action instead of
     // the English option text keeps working if Jagex renames an option.
@@ -131,8 +158,8 @@ public class ObeliskProtectionPlugin extends Plugin
         }
     }
 
-    // Checked every tick in the house, so that a changed threshold, a skull or a price
-    // update counts right away and not only after the next inventory change.
+    // Keeps the ground text up to date with the threshold, skulls and prices. The options
+    // themselves are checked when the menu is made and again when one is clicked.
     @Subscribe
     public void onGameTick(GameTick event)
     {
@@ -157,12 +184,23 @@ public class ObeliskProtectionPlugin extends Plugin
             return;
         }
 
-        // The obelisk may not be in our field yet, for example when the plugin was
-        // enabled this tick. The menu entry itself proves it is on screen.
-        boolean block = obeliskLocation != null ? protectionActive : isOverThreshold();
-        if (block)
+        if (isOverThreshold())
         {
             client.getMenu().removeMenuEntry(event.getMenuEntry());
+        }
+    }
+
+    /**
+     * The last line of defense: an open menu is not made again when the risk goes up, and
+     * another plugin may have made its own entry for the obelisk.
+     */
+    @Subscribe
+    public void onMenuOptionClicked(MenuOptionClicked event)
+    {
+        int type = event.getMenuAction().getId();
+        if (event.getId() == POH_OBELISK_ID && type >= FIRST_OPTION && type <= FOURTH_OPTION && isOverThreshold())
+        {
+            event.consume();
         }
     }
 
@@ -219,12 +257,37 @@ public class ObeliskProtectionPlugin extends Plugin
     private boolean isOverThreshold()
     {
         Player player = client.getLocalPlayer();
-        boolean skulled = player != null && keepsNothing(player.getSkullIcon());
+        boolean skulled = player != null && keepsNothing(player.getSkullIcon()) && config.countAllWhenSkulled();
+        boolean ultimateIronman = client.getVarbitValue(VarbitID.IRONMAN) == ULTIMATE_IRONMAN;
+        int itemsKept = skulled || ultimateIronman ? 0 : ITEMS_KEPT;
+        ItemContainer inventory = client.getItemContainer(InventoryID.INV);
+        ItemContainer equipment = client.getItemContainer(InventoryID.WORN);
 
-        RiskCalculator risk = new RiskCalculator(skulled && config.countAllWhenSkulled() ? 0 : ITEMS_KEPT);
-        addItems(risk, client.getItemContainer(InventoryID.INV));
-        addItems(risk, client.getItemContainer(InventoryID.WORN));
+        pricesMissing = getPrice(ItemID.NATURERUNE) == 0;
+        if (pricesMissing)
+        {
+            // Better to block a cheap trip than to let an expensive one through
+            return countItems(inventory) + countItems(equipment) > itemsKept;
+        }
+
+        RiskCalculator risk = new RiskCalculator(itemsKept);
+        addItems(risk, inventory);
+        addItems(risk, equipment);
         return risk.getRisk() > config.wealthThreshold();
+    }
+
+    private static long countItems(ItemContainer container)
+    {
+        return container == null ? 0
+            : Arrays.stream(container.getItems()).filter(item -> item.getId() != -1).mapToLong(Item::getQuantity).sum();
+    }
+
+    /**
+     * The higher of the two prices that RuneLite knows, because either can be missing
+     */
+    private long getPrice(int itemId)
+    {
+        return Math.max(itemManager.getItemPriceWithSource(itemId, true), itemManager.getItemPriceWithSource(itemId, false));
     }
 
     // Skulls that mean nothing is kept on death. Other icons, such as the Fight Pits
@@ -245,7 +308,25 @@ public class ObeliskProtectionPlugin extends Plugin
         {
             if (item.getId() != -1)
             {
-                risk.add(itemManager.getItemPrice(item.getId()), item.getQuantity());
+                risk.add(getPrice(item.getId()), item.getQuantity());
+            }
+            if (RUNE_POUCHES.contains(item.getId()))
+            {
+                addRunePouch(risk);
+            }
+        }
+    }
+
+    private void addRunePouch(RiskCalculator risk)
+    {
+        EnumComposition runes = client.getEnum(EnumID.RUNEPOUCH_RUNE);
+        for (int i = 0; i < POUCH_TYPE_VARBITS.length; i++)
+        {
+            int rune = client.getVarbitValue(POUCH_TYPE_VARBITS[i]);
+            int quantity = client.getVarbitValue(POUCH_QUANTITY_VARBITS[i]);
+            if (rune != 0 && quantity > 0)
+            {
+                risk.addAlwaysLost(getPrice(runes.getIntValue(rune)), quantity);
             }
         }
     }
