@@ -12,9 +12,7 @@ import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.Point;
 import net.runelite.api.Perspective;
 import net.runelite.api.GameState;
-import lombok.extern.slf4j.Slf4j;
 
-@Slf4j
 public class ObeliskProtectionGroundOverlay extends Overlay
 {
     private static final String TEXT = "Protection Active";
